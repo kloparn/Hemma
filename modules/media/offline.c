@@ -5,6 +5,8 @@
  *  - GET /media/offline/<id>.json: a video's (its file id) or an audiobook's manifest - its title, picture, length, the
  *    viewer's place, its files (a video's ONE address with the viewer's sound: media_file_src), its text subtitles, a
  *    book's chapters. GET /media/offline/season/<series id>-<season>.json: that season's episodes' manifests, in order.
+ *  - GET /media/offline/<id>.html (2.10): a video's page with Hemma's own player, which the app keeps and plays the
+ *    copy in (saved_page) - the manifest's "player" names it and the two files it needs.
  *  - GET /media/offline/places.json?ids=<id>,<id>... (2.7.1): where the viewer is in each of those now, and when they got
  *    there by Hemma's clock - so a saved copy starts where they got to on the TV or in a browser since (the app's
  *    Saved.settle: the newer place wins, the phone's or Hemma's).
@@ -96,9 +98,35 @@ static void video_manifest(Ctx *c, const MediaFile *f, Buf *j) {
     buf_puts(j, ",\"chapters\":[]");
     put_str(j, "author", "");
     put_str(j, "narrator", "");
+    /* 2.10: Hemma's own player for it (saved_page) and the files the page needs, this Hemma's - an app from before 2.10
+       passes it by, and plays with the phone's player */
+    const char *v = app_asset_version();
+    buf_printf(j, ",\"player\":{\"page\":\"/media/offline/%s.html\",\"files\":[\"/static/app.css?v=%s\",\"/static/wire.js?v=%s\"]}",
+               hex, v, v);
     buf_putc(j, '}');
     buf_free(&code);
     buf_free(&poster);
+}
+
+/* A saved video's page (2.10; issue #150: "Play saved videos in Hemma's own player ... instead of the phone's"): the
+   watch page's player alone, the whole screen, for the app to play its copy with no Hemma in reach. The app keeps it
+   with the manifest's "player" files (app.css and wire.js beside it, as it names them) and answers its addresses from
+   what it saved (media_saved_player); wire.js finds the app's window.HemmaApp.place there and keeps the place through
+   it - no socket. In the viewer's language and with their subtitle on, as when it's saved. */
+static void saved_page(Ctx *c, const MediaFile *f, Buf *b) {
+    char title[300];
+    media_title(f, title, sizeof title);
+    const MediaWatch *w = media_watch_of(c, f);
+    H(b,
+      "<!doctype html><html lang=\"%s\"><head><meta charset=\"utf-8\">"
+      "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
+      "<meta name=\"color-scheme\" content=\"dark\"><title>%s</title>"
+      "<link rel=\"stylesheet\" href=\"app.css\"><script src=\"wire.js\" defer></script>",
+      i18n_code(c->lang), title);
+    ui_wire_words(b);
+    buf_puts(b, "</head><body class=\"media-saved\">");
+    media_saved_player(c, b, f, w && !w->done ? w->pos : 0, media_picture(f) != 0);
+    buf_puts(b, "</body></html>");
 }
 
 static void book_manifest(Ctx *c, const MediaBook *bk, Buf *j) {
@@ -192,10 +220,10 @@ static void reply_text(Conn *conn, int status, const char *text) {
     buf_free(&b);
 }
 
-/* "<16 hex>.json" -> its id; false = not that */
-static bool hex_json(const char *p, uint64_t *id) {
+/* "<16 hex><ext>" -> its id; false = not that */
+static bool hex_named(const char *p, const char *ext, uint64_t *id) {
     char hex[17];
-    if (strlen(p) != 21 || !str_eq(p + 16, ".json")) return false;
+    if (strlen(p) != 16 + strlen(ext) || !str_eq(p + 16, ext)) return false;
     memcpy(hex, p, 16);
     hex[16] = '\0';
     return media_parse_id(hex, id);
@@ -226,7 +254,7 @@ bool media_offline_http(Ctx *c, Conn *conn, HttpReq *r) {
     } else if (str_eq(rest, "places.json")) {
         places(c, &j);
         found = true;
-    } else if (hex_json(rest, &id)) {
+    } else if (hex_named(rest, ".json", &id)) {
         const MediaFile *f = media_file(id);
         const MediaBook *bk = f && f->type == MF_VIDEO ? NULL : media_book(id);
         if (f && f->type == MF_VIDEO && f->role != MF_WEBCOPY && media_kids_ok(c, f)) {
@@ -235,6 +263,16 @@ bool media_offline_http(Ctx *c, Conn *conn, HttpReq *r) {
         } else if (bk && media_kids_book_ok(c, bk)) {
             book_manifest(c, bk, &j);
             found = true;
+        }
+    } else if (hex_named(rest, ".html", &id)) {
+        const MediaFile *f = media_file(id);
+        if (f && f->type == MF_VIDEO && f->role != MF_WEBCOPY && media_kids_ok(c, f)) {
+            saved_page(c, f, &j);
+            /* as text, not a page: it's a file for the app to keep (and to serve as a page itself), and the app takes
+               any text/html from Hemma for its sign-in page (Offline.signInPage - a signed-out ask gets that) */
+            conn_reply(conn, 200, "text/plain; charset=utf-8", j.p, j.len, "Cache-Control: no-store\r\n");
+            buf_free(&j);
+            return true;
         }
     }
     if (found) reply_json(conn, &j);

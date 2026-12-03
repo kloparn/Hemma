@@ -22,7 +22,10 @@ shows what you saved for offline meanwhile.
 3. **Play** plays it from where you got to. Videos come in the language you listen to (see *Sound
    language* in Watch's Library settings) and with the subtitle that was on when you saved them - your last pick
    in the series, else the language set there; audiobooks with their chapters, the lock screen's controls, 15
-   seconds back and 30 forward.
+   seconds back and 30 forward. From 2.10 a saved video plays in Hemma's own player, the one you know from home:
+   its Subtitles menu (another one, or none), Speed, a tap in the middle to pause and double taps on the sides to
+   go 10 seconds back or forward. Videos saved with an older app or Hemma, or on a phone whose Android System WebView
+   is very old (before Chrome 69), play in the phone's own player as before - save them again for Hemma's.
 4. Back home, the app tells Hemma where you got to, so *Continue watching* and your books carry on there - and
    the other way round (from 2.7.1): watch further on the TV or in a browser, and the saved copy starts there
    too. Whichever place is newer wins. The app catches up whenever it's at home: when it finds Hemma, when you
@@ -95,3 +98,9 @@ adb install -r build/hemma.apk      # onto a phone with USB debugging on
   window, uploads, downloads, full screen, Back), `PlayerService.java` (the lock screen). wire.js tells
   the app what plays through `window.HemmaApp.media()` and takes its buttons back through
   `window.hemmaAction()` (tests/browser/audiobook.spec.mjs).
+- Offline (2.3): `Saved.java` (the manifests and item.json; tested by `test/SavedTest.java`), `Offline.java` (the
+  saved files, the sync), `OfflineService.java` (saving), `OfflineActivity.java` (the list), `BookActivity.java`,
+  and `WatchActivity.java` - a saved video in Hemma's own player (2.10): the page Hemma made for it when it was
+  saved (`/media/offline/<id>.html`, with its app.css and wire.js) in a WebView whose every ask is answered from the
+  saved files, the video in ranges; wire.js keeps the place through `window.HemmaApp.place()`
+  (tests/browser/offline.spec.mjs). Else the phone's VideoView.

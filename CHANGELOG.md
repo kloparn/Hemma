@@ -6,7 +6,25 @@ commit it was built from). Downloads, from 0.14.0 on:
 
 ## 2.10.0 (2026-12-03)
 
-The player's subtitles show one at a time, at home and in the app.
+The player's subtitles show one at a time, at home and in the app. Videos get a Speed menu, a phone pauses with a tap in
+the middle and winds with double taps on the sides, and the app plays saved videos in Hemma's own player.
+
+### New
+
+- **Speed** (issue #154): the video player's bar has a Speed menu, with the audiobook's steps (0.8× to 2×). It stays
+  while a series plays on in the player and starts at 1× for another video, and it's the video's own: an audiobook's
+  speed doesn't carry over. Live TV has none (it follows the shared clock). A TV's remote reaches it like the other menus.
+- **Tap to pause, double tap to skip** (issue #153): on a phone or tablet, a tap in the middle of the picture pauses or
+  plays at once, and the big button in the middle shows with the bar (Pause while playing). A double tap on the left or
+  right goes 10 seconds back or forward, each tap more another 10, with "−10 s" / "+10 s" on that side; one tap there
+  still shows or hides the bar. A double tap no longer goes full screen on touch (the button does; a mouse's double
+  click still does). The bar's buttons are 48 px on touch screens, and on a phone the time sits above the seek line to
+  leave them room. Not on Live TV.
+- **Saved videos play in Hemma's own player in the app** (issue #150's suggestion): the same player as at home, with
+  its subtitles menu (change or turn off the subtitle a video was saved with), Speed, and the taps, with its bar
+  clear of the phone's bars, cut-out and rounded corners. Saving a video now keeps that player's page with it (a few
+  hundred KB). Videos saved before, a phone whose WebView is older than Chrome 69, and a video the page can't play
+  use the phone's own player, as before. The bar also keeps clear of a phone's edges in full screen at home.
 
 ### Fixed
 
@@ -35,6 +53,26 @@ The player's subtitles show one at a time, at home and in the app.
   again does nothing), or deselects whatever Android picked. The MediaController is anchored to a view inside the
   system bars (their size whether shown or not), the display cut-out and the bottom corners' curve
   (`WindowInsets.getRoundedCorner`, Android 12+).
+- Speed: core/ui.c `ui_player` draws `[data-p=rate]` + `[data-rate]` items (not live; `T("Speed")`, a decimal comma in
+  sv/es); wire.js `rateSet`/`rateTicks`, `m._rate` + `defaultPlaybackRate` (a new address keeps it), reset to 1 in
+  `media()` unless `m._keepRate` (set by `data-next`, the "Next episode" card's link, `sndChoose`, `nativePlayer`).
+  Tests: player.spec.mjs "Speed: ...", tv_test (none live).
+- Touch: wire.js `taps()` (three parts by the click's x; `TAP_TWO` 400 ms between taps of a double tap; `pl._tap`),
+  `tapSay()` (`.pl-tapsay`, `[data-client]`); `dblclick` ignored after a touch. app.css `(pointer: coarse)`: 48 px
+  buttons, `.pl-big` (now two icons, `.pl-a`/`.pl-b`) with the bar; `.pl-time` above the seek line under 600 px;
+  `:fullscreen .pl-bar` padded by `env(safe-area-inset-*)`. Test: touch.spec.mjs (390x844, touch).
+- Offline: media/offline.c `GET /media/offline/<id>.html` = the page (`media_saved_player`: addresses `video`,
+  `poster`, `sub/<n>`, text subtitles only, no Language menu), served as text/plain (the app takes text/html for the
+  sign-in page); the manifest's `"player": {"page", "files": [app.css, wire.js]}`; core/ui.c `ui_wire_words()` exported.
+  wire.js: `window.HemmaApp.place` there = offline mode (no socket; `tell` -> `place(pos, dur, ended)`, `report` ->
+  `log`, an `error` -> `cant(why)`, full-screen buttons stay hidden). apps/android: Saved.Item `page`/`pageFiles`,
+  `pageName`, `resumeIn`, `range` (SavedTest); OfflineService saves them (failing alone: no player); WatchActivity
+  `page()` = a WebView answering `https://saved.hemma.invalid/<id>/...` from the saved files (`shouldInterceptRequest`,
+  200/206/416), the bridge, `--safe-l/-t/-r/-b` from the insets, `webViewRunsWire()` (Chrome 69+), Back through the
+  `OnBackInvokedDispatcher` (Android 13+) asking the page's place first; else `phone()` (the VideoView). Tests:
+  offline_test.c (the page), offline.spec.mjs (the page served as the app does: plays, keeps the place, hands over a
+  video it can't play). Tried on an Android 8 emulator (its WebView 58: the page and video through the interception,
+  seeking by ranges, the saved subtitle, the bridge; wire.js itself needs 69, so that WebView gets the VideoView).
 
 ## 2.9.1 (2026-11-06)
 

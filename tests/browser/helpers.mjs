@@ -11,6 +11,17 @@ export async function episodes(page) {
   return [...new Set(hrefs.map((h) => h.split('?')[0]))];
 }
 
+/* [S01E01, S01E02]: once watched, the series page's "Next up" may come first - the first episode is the one whose video
+   goes on to another */
+export async function inOrder(page) {
+  const eps = await episodes(page);
+  for (const e of eps) {
+    await page.goto(e);
+    if (await page.locator('#media-video[data-next]').count()) return [e, eps.find((x) => x !== e)];
+  }
+  throw new Error('no episode goes on to the next');
+}
+
 /* The test film's page */
 export async function film(page) {
   await page.goto('/media/movies');

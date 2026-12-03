@@ -218,10 +218,13 @@ void ui_player(Buf *b, const UiPlayer *p) {
     H(b, "<div class=\"pl%r\" id=\"%s-pl\" data-player=\"%s\" data-static=\"%s\" data-paused hidden>", p->live ? " pl-live" : "",
       p->box, p->video, p->key);
     /* big in the middle while paused (the bar's own play button is the one to tab to) - a live
-       channel too: a browser that won't start one by itself waits for a press */
-    H(b, "<button type=\"button\" class=\"pl-big\" data-p=\"play\" tabindex=\"-1\" aria-label=\"%s\">", T("Play"));
+       channel too: a browser that won't start one by itself waits for a press. On a touch screen it shows with the
+       bar, Pause while playing (2.10, issue #153: where a tap in the middle pauses) */
+    H(b, "<button type=\"button\" class=\"pl-big\" data-p=\"play\" tabindex=\"-1\" aria-label=\"%s\"><span class=\"pl-a\">", T("Play"));
     ui_icon(b, "go");
-    buf_puts(b, "</button>");
+    buf_puts(b, "</span><span class=\"pl-b\">");
+    ui_icon(b, "pause");
+    buf_puts(b, "</span></button>");
     /* with the browser's own player in Hemma's place (wire.js: data-native) the bar is gone, but full
        screen stays the box's - the "Next episode" card shows there, and the next episode keeps it */
     H(b, "<button type=\"button\" class=\"pl-natfs\" id=\"%s-natfs\" data-fullscreen=\"%s\" data-static hidden "
@@ -281,6 +284,22 @@ void ui_player(Buf *b, const UiPlayer *p) {
         for (int i = 0; i < p->nsounds; i++)
             H(b, "<button type=\"button\" role=\"menuitemradio\" data-snd=\"%d\" data-src=\"%s\" aria-checked=\"%s\">%s</button>",
               p->sounds[i].n, p->sounds[i].src, p->sounds[i].on ? "true" : "false", p->sounds[i].label);
+        buf_puts(b, "</span></span>");
+    }
+    if (!p->live) { /* the speed (2.10, issue #154): the audiobook's steps; wire.js keeps it for the next episode in this
+                       player, and the button says it ("1,5×") - none on a live channel, which keeps the shared clock */
+        H(b, "<span class=\"pl-subs pl-rates\"><button type=\"button\" class=\"pl-rate\" data-p=\"rate\" aria-label=\"%s\" "
+             "title=\"%s\"><span class=\"pl-rate-t\">1×</span></button><span class=\"pl-menu\" role=\"menu\" hidden>",
+          T("Speed"), T("Speed"));
+        static const char *const rates[] = {"0.8", "1", "1.25", "1.5", "1.75", "2"};
+        for (int i = 0; i < countof(rates); i++) {
+            char shown[16];
+            snprintf(shown, sizeof shown, "%s×", rates[i]);
+            for (char *s = shown; *s; s++)
+                if (*s == '.') *s = i18n_decimal(); /* ("1,25×" in Swedish and Spanish) */
+            H(b, "<button type=\"button\" role=\"menuitemradio\" data-rate=\"%s\" aria-checked=\"%s\">%s</button>", rates[i],
+              str_eq(rates[i], "1") ? "true" : "false", shown);
+        }
         buf_puts(b, "</span></span>");
     }
     /* the sound: muted swaps the icon; on a live channel it also says so in words (a TV that won't
@@ -630,7 +649,7 @@ const char *const *ui_wire_texts(int *n) {
     return WIRE_TEXTS;
 }
 
-static void wire_words(Buf *b) {
+void ui_wire_words(Buf *b) {
     if (i18n_lang() == LANG_EN) return; /* (the keys are the English) */
     Buf j = {0};
     buf_putc(&j, '{');
@@ -673,7 +692,7 @@ void ui_document(Ctx *c, Buf *b, const char *app_html, size_t n, const char *fla
       "<link rel=\"stylesheet\" href=\"/static/app.css?v=%s\">"
       "<script src=\"/static/wire.js?v=%s\" defer></script>",
       v, v, v, v);
-    wire_words(b);
+    ui_wire_words(b);
     buf_puts(b, "</head><body>");
     buf_put(b, app_html, n);
     buf_puts(b, "<div id=\"toasts\" aria-live=\"polite\">");

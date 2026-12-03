@@ -38,6 +38,9 @@ Your movie and series drive as a little cinema.
 - **Subtitles**, the ones inside your video files too - even DVD and Blu-ray subtitles, which are
   pictures, not text.
 - **Remembers where you stopped**, for each person.
+- **Speed** (from 2.10): 0.8× to 2× from the player's Speed menu, kept while a series plays on.
+- **Made for a phone** (from 2.10): a tap in the middle of the picture pauses or plays, a double tap on the left or
+  right goes 10 seconds back or forward (each tap more another 10).
 - **Skip intro** (from 2.9). While an episode's intro plays, the player offers to skip it - on the TV, OK skips.
   Hemma finds the intros itself: while nobody watches it listens to the start of each episode and takes the stretch
   the episodes of a season share. An admin can set or clear one on the series' Manage page.
@@ -138,8 +141,9 @@ account ([setting one up](accounts.md#a-tablet-on-the-wall)).
 - **The Hemma app for Android**, from your own Hemma (Home offers it in an Android phone's browser; also Your
   account → *Get the app for Android*): it finds
   Hemma on the home Wi-Fi by itself, keeps you signed in, plays audiobooks with the lock screen's
-  controls, and saves videos and audiobooks for offline - for a trip, the train, anywhere without Hemma.
-  It connects to nothing but Hemma at home. [The Android app](android.md).
+  controls, and saves videos and audiobooks for offline - for a trip, the train, anywhere without Hemma; saved
+  videos play in the same player as at home (from 2.10). It connects to nothing but Hemma at home.
+  [The Android app](android.md).
 
 More in [Accounts](accounts.md).
 

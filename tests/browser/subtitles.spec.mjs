@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request, test } from '@playwright/test';
-import { act, episodes, ready } from './helpers.mjs';
+import { act, inOrder, ready } from './helpers.mjs';
 import { BASE, LIBRARY, SIGNED_IN } from './where.mjs';
 
 const SEASON = path.join(LIBRARY, 'Series', 'Testshow', 'Season 1');
@@ -53,17 +53,6 @@ const showing = (v) => v.evaluate((m) => {
   const t = [...m.textTracks].find((x) => x.mode === 'showing');
   return t ? `${t.id.replace(/^sub-/, '')}: ${t.cues && t.cues.length ? t.cues[0].text : '…'}` : '';
 });
-
-/* [S01E01, S01E02]: once watched, the series page's "Next up" may come first - the first episode is
-   the one whose video goes on to another */
-async function inOrder(page) {
-  const eps = await episodes(page);
-  for (const e of eps) {
-    await page.goto(e);
-    if (await page.locator('#media-video[data-next]').count()) return [e, eps.find((x) => x !== e)];
-  }
-  throw new Error('no episode goes on to the next');
-}
 
 async function pick(page, key) {
   const pl = page.locator('[data-player="media-video"]');

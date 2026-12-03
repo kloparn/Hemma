@@ -222,6 +222,7 @@ public final class OfflineService extends Service {
         try {
             if (!it.poster.isEmpty() && it.posterFile.isEmpty()) poster(base, it);
             for (Saved.Sub s : it.subs) small(base, s.url, Offline.file(this, it, s.file));
+            if (!it.page.isEmpty()) player(base, it);
             for (Saved.Part p : it.files) {
                 part(base, it, p);
                 Offline.put(this, it);
@@ -266,7 +267,20 @@ public final class OfflineService extends Service {
         }
     }
 
-    /* A small file whole (a subtitle, a poster) */
+    /* Hemma's own player for a video (2.10, issue #150): its page and the files it needs, beside the video. Any of them
+       missing: none of it - the phone's player plays it (WatchActivity) - but the video still saves. */
+    private void player(String base, Saved.Item it) {
+        try {
+            small(base, it.page, Offline.file(this, it, Saved.PAGE));
+            for (String f : it.pageFiles) small(base, f, Offline.file(this, it, Saved.pageName(f)));
+        } catch (IOException e) {
+            Offline.file(this, it, Saved.PAGE).delete();
+            it.page = "";
+            it.pageFiles.clear();
+        }
+    }
+
+    /* A small file whole (a subtitle, a poster, a page) */
     private void small(String base, String path, File to) throws IOException {
         HttpURLConnection h = Offline.open(base, path, "GET", agent());
         try {

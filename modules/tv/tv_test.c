@@ -511,6 +511,7 @@ TEST(tv_channel_page_tunes_into_the_live_moment) {
     CHECK_HAS(h, "<span class=\"pl-onair\">Live</span>");
     CHECK_HAS(h, "data-p=\"mute\"");
     CHECK(!strstr(h, "class=\"pl-play\"") && !strstr(h, "data-p=\"seek\"") && !strstr(h, "data-p=\"back\""));
+    CHECK(!strstr(h, "data-p=\"rate\"") && !strstr(h, "data-rate=")); /* (2.10: no Speed - it keeps the shared clock) */
     CHECK_HAS(h, "class=\"pl-big\" data-p=\"play\""); /* (only for a browser that won't start it by itself) */
     CHECK_HAS(h, "<p class=\"pl-err\" role=\"alert\">This programme won&#39;t play on this screen. The next one starts at ");
     CHECK_HAS(h, "CH 01");

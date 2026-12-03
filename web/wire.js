@@ -37,6 +37,11 @@
   const root = document.documentElement;
   const VERSION = root.dataset.v || '';
   const here = () => location.pathname + location.search;
+  // A VIDEO SAVED FOR OFFLINE, in the Android app (2.10, issue #150: modules/media/offline.c's page, apps/android
+  // WatchActivity): no Hemma in reach - no socket; the app's window.HemmaApp keeps the place (place(pos, dur, ended),
+  // instead of media.progress), plays the copy in the phone's own player when this one can't (cant(why)), and logs
+  // the trouble a page would send Hemma (log(line)).
+  const offline = window.HemmaApp && typeof window.HemmaApp.place === 'function' ? window.HemmaApp : null;
   const pending = new Map();
   let ws = null, open = false, tries = 0, seq = 0, fresh = [], leaving = 0, uploading = false, reloadDue = false;
 
@@ -100,6 +105,7 @@
   let capsSent = false; // (this load's answer to [data-caps] went: capsTell)
   const report = (what) => {
     const m = String(what).slice(0, 400);
+    if (offline) { if (typeof offline.log === 'function') offline.log(m); return; }
     if (!send({ t: 'log', url: here(), m, ua: navigator.userAgent }) && later.length < 10) later.push(m);
   };
   addEventListener('error', (e) => report(`script error: ${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
@@ -1571,6 +1577,12 @@
     m._away = false; // the "next episode" card put away
     m._played = false;
     m._nativeOk = false; /* (a new video: Hemma's player again - see "error") */
+    // the speed (2.10, issue #154): the same as the last video's when this one goes on from it (the next episode, the
+    // same video in another language or player - m._keepRate), else 1; a live channel stays at 1 (onair)
+    m._rate = m._keepRate && m._rate && !m.hasAttribute('data-onair') ? m._rate : 1;
+    m._keepRate = false;
+    m.defaultPlaybackRate = m._rate; /* (what a new address starts at: the next episode keeps it) */
+    if (m.playbackRate !== m._rate) m.playbackRate = m._rate;
     clearTimeout(m._dog);
     if (m.autoplay || m.hasAttribute('data-onair')) watch(m); /* (others: once someone presses play) */
     m._spLists = null; /* (a new video: its own picture subtitles - the pick, v._sub, goes on) */
@@ -1599,6 +1611,13 @@
       clearTimeout(m._dog);
       const id = m.dataset.id || m.id, why = `error ${e.code}${e.message ? ` (${e.message})` : ''}`;
       const pl = plOf(m), native = m.hasAttribute('data-native');
+      // offline in the app: the phone's own player takes over, from here (WatchActivity)
+      if (offline && typeof offline.cant === 'function') {
+        if (m._tell) m._tell(false);
+        report(`video ${id}: ${why} - playing it in the phone's own player`);
+        offline.cant(why);
+        return;
+      }
       // Hemma's player couldn't play it: the browser's own player takes over (nativePlayer).
       if (pl && !native) {
         report(`video ${id}: ${why} in Hemma's player - switching to the browser's own player`);
@@ -1623,11 +1642,15 @@
         if (at > 0 && (!m.duration || at < m.duration - guard)) m.currentTime = at;
       });
     }
-    const tell = m._tell = (ended) => m.dataset.report && m.duration && send({
-      t: 'live', a: m.dataset.report, url: here(),
-      f: [['id', m.dataset.id || ''], ['pos', String(Math.floor(m.currentTime || 0))],
-          ['dur', String(Math.floor(m.duration || 0))], ['ended', ended ? '1' : '']],
-    });
+    const tell = m._tell = (ended) => {
+      if (!m.dataset.report || !m.duration) return false;
+      const pos = Math.floor(m.currentTime || 0), dur = Math.floor(m.duration || 0);
+      if (offline) { offline.place(pos, dur, !!ended); return true; } /* (the app keeps it, and tells Hemma once home) */
+      return send({
+        t: 'live', a: m.dataset.report, url: here(),
+        f: [['id', m.dataset.id || ''], ['pos', String(pos)], ['dur', String(dur)], ['ended', ended ? '1' : '']],
+      });
+    };
     m.addEventListener('timeupdate', () => {
       if (Math.abs(m.currentTime - m._last) >= 15) { m._last = m.currentTime; tell(false); }
       upnext(m);
@@ -1643,7 +1666,9 @@
     });
     m.addEventListener('ended', () => {
       tell(true);
-      if (m.dataset.next) send({ t: 'nav', url: m.dataset.next }) || (location.href = m.dataset.next);
+      if (!m.dataset.next) return;
+      m._keepRate = true; /* (the series plays on: its speed with it) */
+      send({ t: 'nav', url: m.dataset.next }) || (location.href = m.dataset.next);
     });
   }
 
@@ -1666,6 +1691,8 @@
     n.setAttribute('controlslist', 'nofullscreen'); /* full screen stays the box's: the card shows, the next episode keeps it */
     n.muted = m.muted;
     n.volume = m.volume;
+    n._rate = m._rate; /* (the same video: its speed too) */
+    n._keepRate = true;
     m.removeAttribute('src');
     m.load();
     m.replaceWith(n);
@@ -1720,7 +1747,7 @@
     const m = card && document.querySelector('video[data-next]');
     if (!m) return;
     if (e.target.closest('[data-hide]')) { e.preventDefault(); m._away = true; upnext(m); }
-    else if (e.target.closest('a[href]') && m._tell) m._tell(true); // on to the next one: this one is watched
+    else if (e.target.closest('a[href]') && m._tell) { m._keepRate = true; m._tell(true); } // on to the next one: this one is watched
   }, true);
 
   // ------------------------------------------------------------- the player
@@ -1769,8 +1796,27 @@
       v._subAuto = true;
     }
     if (v._sub !== undefined) subPick(pl, v, v._sub);
+    rateTicks(pl, v);
     plSync(pl, v);
     plWake(pl);
+  }
+  // SPEED (2.10, issue #154: "a Speed menu ... built like the audiobook's, with the same steps"): [data-rate] in the bar's
+  // Speed menu (ui_player; none on a live channel). It goes on with the series in this player - the next episode, and the
+  // same video in another language (media(): m._keepRate) - and is 1 again for any other video. Not the audiobook's
+  // remembered speed (hemma.speed): a book at 1.5x shouldn't make every film 1.5x.
+  function rateSet(pl, v, r) {
+    v._rate = r;
+    v.defaultPlaybackRate = r;
+    if (v.playbackRate !== r) v.playbackRate = r;
+    rateTicks(pl, v);
+  }
+  function rateTicks(pl, v) {
+    const r = v._rate || 1, t = pl.querySelector('.pl-rate-t');
+    for (const b of pl.querySelectorAll('[data-rate]')) {
+      const on = +b.dataset.rate === r;
+      if (b.getAttribute('aria-checked') !== String(on)) b.setAttribute('aria-checked', String(on));
+      if (on && t && t.textContent !== b.textContent) t.textContent = b.textContent; /* (the button says it: "1,5×") */
+    }
   }
   // (attributes only when they change: plSync runs at every timeupdate)
   const attr = (el, name, value) => { if (el && el.getAttribute(name) !== value) el.setAttribute(name, value); };
@@ -1955,6 +2001,7 @@
         const k = el.getAttribute('data-static') || '';
         if (/-a\d+$/.test(k)) el.setAttribute('data-static', k.replace(/-a\d+$/, `-a${item.dataset.snd}`));
       }
+      v._keepRate = true; /* (the same video in another language: at the same speed) */
       media(v); /* (a new address: it starts at data-resume once it knows its length) */
       if (go) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
     }
@@ -2132,19 +2179,56 @@
     const pl = e.target.closest && e.target.closest('[data-player]');
     if (pl && !pl.hidden && !pl.hasAttribute('data-native') && Date.now() - lastKey < 1000) plWake(pl);
   });
+  // TOUCH (2.10, issue #153: "one tap to pause, double tap to skip"): the picture in three parts. The middle: a tap plays
+  // or pauses at once, and the bar shows (its big button saying which: app.css). Left and right: a second tap there soon
+  // after the first goes 10 s back or forward, each one more another 10 s, "-10 s" / "+10 s" on that side (tapSay); the
+  // bar stays as it was before those taps. One tap there shows or hides the bar, as before. By parts, not by waiting:
+  // telling one tap from two on the same spot would hold every pause back. Not on a live channel (no pausing, no winding).
+  const TAP_TWO = 400; // ms: the next tap on that side within this is a double tap (and each one after)
+  function taps(pl, v, e, was) {
+    const r = v.getBoundingClientRect(), x = r.width ? (e.clientX - r.left) / r.width : 0.5;
+    const side = x < 1 / 3 ? -1 : x > 2 / 3 ? 1 : 0, now = Date.now(), last = pl._tap;
+    if (!side) { pl._tap = null; play(v); plWake(pl); return true; }
+    if (last && last.side === side && now - last.at < TAP_TWO) {
+      pl._tap = { side, at: now, n: last.n + 1, bar: last.bar };
+      seekBy(v, 10 * side);
+      if (last.bar) plWake(pl); else { clearTimeout(pl._t); plShow(pl, false); } /* (as before the first tap) */
+      tapSay(pl, side, 10 * pl._tap.n);
+      return true;
+    }
+    pl._tap = { side, at: now, n: 0, bar: was };
+    return false; /* (one tap so far: the bar) */
+  }
+  function tapSay(pl, side, s) {
+    let el = pl.querySelector('.pl-tapsay');
+    if (!el) {
+      el = document.createElement('span');
+      el.className = 'pl-tapsay';
+      el.setAttribute('data-client', ''); /* (the page's: a morph leaves it) */
+      el.setAttribute('aria-hidden', 'true');
+      pl.append(el);
+    }
+    el.dataset.side = String(side);
+    el.textContent = `${side < 0 ? '−' : '+'}${s} s`;
+    flag(el, 'data-shown', true);
+    clearTimeout(el._t);
+    el._t = setTimeout(() => flag(el, 'data-shown', false), 700);
+  }
   document.addEventListener('click', (e) => {
     const t = e.target;
     if (!t.closest) return;
-    const part = t.closest('[data-player] [data-p], [data-player] [data-sub], [data-player] [data-snd]');
+    const part = t.closest('[data-player] [data-p], [data-player] [data-sub], [data-player] [data-snd], [data-player] [data-rate]');
     const pic = part ? null : t.closest('video');
     const pl = part ? part.closest('[data-player]') : plOf(pic);
     const v = pl && !pl.hidden && !pl.hasAttribute('data-native') && plVideo(pl); /* (the browser's own player: its own clicks) */
     if (!v) { if (!t.closest('[data-player] [role="menu"]')) menus(null); return; }
     const was = pl.hasAttribute('data-on');
     plWake(pl);
-    if (!part) { // the picture: a click plays or pauses, a tap shows or hides the bar
+    if (!part) { // the picture: a click plays or pauses; a tap: see taps(), else it shows or hides the bar
       menus(null);
-      if (pointer !== 'touch') { if (!v.hasAttribute('data-onair')) play(v); }
+      const live = v.hasAttribute('data-onair');
+      if (pointer !== 'touch') { if (!live) play(v); }
+      else if (!live && taps(pl, v, e, was)) return;
       else if (was && !v.paused) { clearTimeout(pl._t); plShow(pl, false); }
       return;
     }
@@ -2152,8 +2236,10 @@
     e.preventDefault();
     if (part.hasAttribute('data-sub')) { subChoose(pl, v, part.dataset.sub); menus(null); return; }
     if (part.hasAttribute('data-snd')) { sndChoose(pl, v, part); menus(null); return; }
-    const what = part.dataset.p, menu = part.parentNode.querySelector('[role="menu"]'); /* (its own: subtitles, language) */
-    menus(what === 'subs' || what === 'snd' ? menu : null);
+    if (part.hasAttribute('data-rate')) { rateSet(pl, v, +part.dataset.rate || 1); menus(null); return; }
+    const what = part.dataset.p, menu = part.parentNode.querySelector('[role="menu"]'); /* (its own: subtitles, language, speed) */
+    const menuOf = what === 'subs' || what === 'snd' || what === 'rate';
+    menus(menuOf ? menu : null);
     if (what === 'play') play(v);
     else if (what === 'back') seekBy(v, -10);
     else if (what === 'fwd') seekBy(v, 10);
@@ -2163,8 +2249,9 @@
       if (to > 0) v.currentTime = to;
       part.hidden = true;
       if (document.activeElement === part) v.focus();
-    } else if ((what === 'subs' || what === 'snd') && menu) {
+    } else if (menuOf && menu) {
       if (what === 'subs') subTicks(pl, v);
+      if (what === 'rate') rateTicks(pl, v);
       menu.hidden = !menu.hidden;
       const c = !menu.hidden && !e.detail && menu.querySelector('[aria-checked="true"]'); // (a key, not a pointer)
       if (c) c.focus();
@@ -2648,7 +2735,8 @@
   };
   function fsButton(b) {
     const v = fsVideo(b);
-    if (b.hidden && (fsOK || (v && v.webkitEnterFullscreen))) b.hidden = false;
+    /* (offline in the app the player is the whole screen already: its full-screen buttons stay hidden, F too) */
+    if (b.hidden && !offline && (fsOK || (v && v.webkitEnterFullscreen))) b.hidden = false;
     const f = fsEl();
     b.setAttribute('aria-pressed', f && f.getAttribute('id') === b.dataset.fullscreen ? 'true' : 'false');
   }
@@ -2667,9 +2755,10 @@
     }
     if (p && p.catch) p.catch(() => {});
   });
-  document.addEventListener('dblclick', (e) => { // on the picture, like a player's own
+  document.addEventListener('dblclick', (e) => { // on the picture, like a player's own - a mouse's (a double tap winds: taps)
     const v = e.target.closest && e.target.closest('video');
     if (!v) return;
+    if (pointer === 'touch') { e.preventDefault(); return; }
     for (const b of document.querySelectorAll('[data-fullscreen]')) {
       const box = document.getElementById(b.dataset.fullscreen);
       if (b.hidden || !box || !box.contains(v)) continue;
@@ -2698,5 +2787,5 @@
   fits();
   arrowsSettle(null);
   dialogs(null);
-  connect();
+  if (!offline) connect();
 })();

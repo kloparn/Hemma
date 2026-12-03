@@ -1439,7 +1439,17 @@ apps/android/    THE HEMMA APP FOR ANDROID (2.0; docs/decisions/0011, docs/andro
                  service downloading ITSELF (HttpURLConnection, .part + Range resume, one file at a time, StatFs + 200 MB
                  margin) - not DownloadManager (another process: Android 17's local-network permission, and the cookie).
                  OfflineActivity = the Offline screen (also the finder panel's "Offline (N)" when Hemma can't be reached);
-                 WatchActivity = VideoView + MediaController (subclassed: it ate Back), VideoView's own WebVTT; BookActivity
+                 WatchActivity (2.10, issue #150) = HEMMA'S OWN PLAYER when the item was saved with its page (manifest
+                 "player": {"page": /media/offline/<id>.html, "files": [/static/app.css?v=, /static/wire.js?v=]} -> Saved.Item
+                 page/pageFiles, kept as player.html + Saved.pageName; OfflineService.player: failing alone = no player) and
+                 the WebView is Chrome 69+ (webViewRunsWire; an Android 8 emulator's 58 can't parse wire.js): a WebView on
+                 https://saved.hemma.invalid/<id>/ answering EVERY ask itself (shouldInterceptRequest: the page with
+                 Saved.resumeIn = the offline place, "video" in ranges - Saved.range, 200/206/416 -, "poster", "sub/<n>",
+                 the page's files; nothing else), Bridge = window.HemmaApp {place, cant, log} (wire.js offline mode), the
+                 insets as --safe-l/-t/-r/-b CSS px (media.css .media-saved), Back (OnBackInvokedDispatcher on 33+, else
+                 onKeyDown) asks the page's place (HERE) first. Else - and from HemmaApp.cant on - the phone's player:
+                 VideoView + MediaController (subclassed: it ate Back) anchored to a view inside the insets, VideoView's own
+                 WebVTT (only the one on: issue #151); BookActivity
                  + PlayerService's native mode (MediaPlayer over the parts, the place in the whole book, chapters as
                  next/previous, -15/+30, audio focus, pause when headphones go; the page's reports ignored meanwhile). Tried
                  on an Android 8 emulator against a stand-in; on a real phone still to see: Android 17's local network for
@@ -1467,7 +1477,8 @@ tests/browser/   CI-ONLY Node (owner, 2026-10-21: "The CI can use node"; nothing
                  upload (1.3: a DTS MKV converted in Chrome too), subpictures (a picture track at its cue's time and place over the shown picture,
                  lifted over the bar, never beside a text track, on from the viewer's language, phone, full screen -
                  clips_test.c writes <clips>/sidecars/pictures.sup 640x480 and pictures-576.sup 720x576, two cues
-                 each), download. eslint.config.mjs (recommended rules) over
+                 each), download, touch (2.10: taps on a phone-sized touch screen), offline (2.10: a saved video's page served
+                 as the app serves it, with a stand-in window.HemmaApp). eslint.config.mjs (recommended rules) over
                  web/*.js, run from the repo top (`npm run lint`). Locally: build (./build.ps1 build + test, or
                  make), then `cd tests/browser && npm ci && npx playwright test`. Test-only modules' words etc.:
                  see Tests. CI jobs: build.yml `browser` and `lint`
@@ -1934,7 +1945,10 @@ paused, a menu is open, the mouse is on the bar, or a live channel is muted), da
 data-muted. The SOUND (volume + muted) is the viewer's per device: wire.js keeps it in localStorage
 "hemma.sound" on every volumechange and gives it to each new video in media() (soundApply) - it reset to
 full with every page (owner, 2026-10-17); onair()'s forced autoplay mute is flagged (_forcedMute) and not
-saved. Parts [data-p]: play back fwd seek at dur mute vol subs snd; [data-snd="<n>" data-src="<address>"] = the LANGUAGE
+saved. Parts [data-p]: play back fwd seek at dur mute vol subs snd rate; [data-rate="<n>"] = the SPEED menu (2.10, issue
+#154; not live): rateSet - m._rate + defaultPlaybackRate, kept for the next video in the element only when it goes on from
+this one (m._keepRate: data-next, the "Next episode" card's link, sndChoose, nativePlayer), else media() puts 1; the button
+says it (.pl-rate-t; never the audiobook's hemma.speed); [data-snd="<n>" data-src="<address>"] = the LANGUAGE
 menu (2.2, UiPlayer.sounds): sndChoose sets the video's src to that address (the same video with sound n alone - stream.c's
 view), data-resume = where it was, plays on if it played, sends live media.sound; each menu is its button's own (the
 click handler takes part.parentNode's [role=menu]); [data-sub="<key>"] menu items (1.2: core/ui.h
@@ -1973,7 +1987,13 @@ player alone (its own controls). Only when that fails too: .pl-err. Logged both 
 own player" / "in the browser's own player too"). The next video (renewal) tries Hemma's player again.
 (Built while chasing the owner's Samsung TV failing every video with PIPELINE_ERROR_DECODE; the real cause
 was its player fetching without cookies - see "address key" under Accounts. The fallback stays, owner's
-choice.) A mouse click on the picture plays/pauses, a tap shows/hides the bar. Live (.pl-live): Live badge,
+choice.) A mouse click on the picture plays/pauses. A TAP (2.10, issue #153; not live: taps()) - the picture in thirds by
+the click's x: the middle plays/pauses at once and shows the bar (app.css (pointer: coarse): .pl-big with the bar, Pause
+while playing; 48 px buttons); the sides: one tap shows/hides the bar, another within TAP_TWO (400 ms) winds 10 s that way,
+each one more 10 s more ("−10 s" in .pl-tapsay, [data-client]), the bar left as before the first; a double tap is never full
+screen (dblclick ignored after a touch). Tests: touch.spec.mjs. OFFLINE (2.10): window.HemmaApp.place (the app's saved-video
+page, media/offline.c + apps/android WatchActivity) = no socket, tell -> place(pos, dur, ended), report -> log, an error ->
+cant(why) (the phone's player), full-screen buttons stay hidden; offline.spec.mjs. Live (.pl-live): Live badge,
 sound ("Sound off" in words and the bar stays while muted), full screen) · `[data-fullscreen="id"]` (the
 player's full-screen button: #id - the box, so the bar and the card show too - full screen and back;
 double-click on the video too; arrives hidden, shown where the browser can - an iPhone can't put a page
@@ -2399,6 +2419,9 @@ decoder (episodes with MP3 sound get no button: the card counts them), skipping 
 2.9.1 (owner, 2026-11-06: an upload said a season's subtitles would go along, and none did) = ZLIB-PACKED TRACKS READ:
 av/inflate.h (our own zlib decoder) and mkv.c unpacking such frames - the converter in the browser and on the server and
 media/subtake.c take those subtitles now (subtake format 2 looks again only where format 1 found nothing).
+2.10.0 (branch feat/issues; issues #150-#154, 2026-12-03) = THE PLAYER: subtitles one at a time (#152: plWire holds what the
+server turned on, v._subAuto), a Speed menu (#154), taps on a phone (#153), and saved videos in the app in Hemma's own player
+(#150's suggestion: media/offline.c's page + apps/android WatchActivity; #151 the phone's player's subtitle, #150 its insets).
 
 Keep new work within what's been measured:
 - pisim model 3 (≈Pi 3 CPU, 512 MB): idle 0.2 wake-ups/s; 8 viewers × 8 Mbit/s ≈10% of the core; ceiling

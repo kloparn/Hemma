@@ -158,6 +158,27 @@
   .media-player-box { margin: 0 -16px 14px; }
   .media-player, .media-player-box .pl-bar { border-radius: 0; max-height: none; }
 }
+.media-player { touch-action: manipulation; } /* (taps on the picture are the player's: wire.js taps - never a zoom) */
+/* A VIDEO SAVED FOR OFFLINE in the app (2.10, issue #150: offline.c's page): the player is the whole screen, and its bar
+   keeps clear of the phone's bars, cut-out and rounded corners - the app's window says how far (--safe-l/-r/-b, CSS px:
+   WatchActivity), a WebView that knows env() too */
+.media-saved { margin: 0; background: #000; overflow: hidden; }
+.media-saved .media-player-box { position: fixed; top: 0; right: 0; bottom: 0; left: 0; margin: 0; }
+.media-saved .media-player { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+.media-saved .pl-bar {
+  border-radius: 0;
+  padding: 30px max(12px, env(safe-area-inset-right, 0px), var(--safe-r, 0px)) max(8px, env(safe-area-inset-bottom, 0px),
+    var(--safe-b, 0px)) max(12px, env(safe-area-inset-left, 0px), var(--safe-l, 0px));
+}
+.media-saved .pl-skip { right: calc(16px + var(--safe-r, 0px)); bottom: calc(96px + var(--safe-b, 0px)); }
+@media (max-width: 600px) {
+  .media-saved .media-player-box { margin: 0; }
+  .media-saved .pl-bar {
+    padding: 26px max(4px, env(safe-area-inset-right, 0px), var(--safe-r, 0px)) max(4px, env(safe-area-inset-bottom, 0px),
+      var(--safe-b, 0px)) max(4px, env(safe-area-inset-left, 0px), var(--safe-l, 0px));
+  }
+  .media-saved .pl-skip { right: calc(10px + var(--safe-r, 0px)); bottom: calc(74px + var(--safe-b, 0px)); }
+}
 
 /* "Next episode in 12 s" (wire.js [data-upnext]): over the picture's lower right, above the controls */
 .media-upnext {

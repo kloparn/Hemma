@@ -388,19 +388,58 @@ void media_tracks(const Ctx *c, Buf *b, const MediaFile *f) {
     free(s);
 }
 
-void media_controls(const Ctx *c, Buf *b, const MediaFile *f, bool tv) {
-    SubChoice *choice = xmalloc(MEDIA_MAX_SUBS * sizeof *choice); /* the same as the <track>s: same order, same one on */
-    UiSub subs[MEDIA_MAX_SUBS];
-    char key[24];
-    media_video_key(c, f, key, sizeof key);
+/* The player's settings for f, its menus aside: the key (into key), its length, the trouble line, its intro */
+static UiPlayer player_of(const Ctx *c, const MediaFile *f, char *key, size_t cap, bool tv) {
+    media_video_key(c, f, key, cap);
     const MediaFile *pf = media_playable(f);
     int64_t ms = f->probe.duration_ms ? f->probe.duration_ms : pf->probe.duration_ms;
-    UiPlayer p = {.box = "media-box", .video = "media-video", .key = key, .seconds = (int)(ms / 1000), .subs = subs, .tv = tv};
+    UiPlayer p = {.box = "media-box", .video = "media-video", .key = key, .seconds = (int)(ms / 1000), .tv = tv};
     if (str_eq(pf->probe.vcodec, "hevc")) /* (an HEVC copy plays where the device decodes HEVC - not every TV's browser) */
         p.trouble = T("This video is HEVC (x265), which this browser can't play. Most phones, computers and iPads can.");
     else if (str_eq(pf->probe.vcodec, "av1")) /* (and an AV1 one where it decodes AV1: Apple's only on the newest) */
         p.trouble = T("This video is AV1, which this browser can't play. Chrome, Edge, Firefox and Android phones can, and "
                       "the newest iPhones and Macs.");
+    int64_t from, to; /* 2.9: its intro - found by itself (intros.c) or set on Manage: "Skip intro" */
+    if (media_intro_of(f, &from, &to)) p.skip_from = from / 1000.0, p.skip_to = to / 1000.0;
+    return p;
+}
+
+/* A video saved for offline in the app (2.10, issue #150: offline.c's page) - its box, the <video> and Hemma's own player,
+   as the watch page has them but for the app's copy: its addresses are the app's names for what it saved ("video",
+   "poster", "sub/<n>" = the n-th text subtitle as media_subs_json lists them), and only what a copy can do - its text
+   subtitles (pictures are drawn from Hemma's cue lists), no Language menu (the copy has the viewer's sound alone), no
+   next episode. at = where it starts (the app puts its own place there). */
+void media_saved_player(const Ctx *c, Buf *b, const MediaFile *f, int at, bool poster) {
+    SubChoice *choice = xmalloc(MEDIA_MAX_SUBS * sizeof *choice);
+    UiSub subs[MEDIA_MAX_SUBS];
+    char key[24];
+    UiPlayer p = player_of(c, f, key, sizeof key, false);
+    int n = sub_choices(c, f, choice, MEDIA_MAX_SUBS);
+    H(b, "<div class=\"media-player-box\" id=\"media-box\"><video id=\"media-video\" class=\"media-player\" src=\"video\" "
+         "controls preload=\"metadata\" playsinline autoplay data-static=\"%s\" data-id=\"%X\" data-report=\"media.progress\" "
+         "data-resume=\"%d\"%r>",
+      key, f->id, MAX(at, 0), poster ? " poster=\"poster\"" : "");
+    for (int i = 0; i < n; i++) {
+        const SubChoice *s = &choice[i];
+        if (s->pic) continue;
+        const char *lang = s->t.lang[0] ? s->t.lang : "und";
+        H(b, "<track id=\"sub-%s\" kind=\"subtitles\" src=\"sub/%d\" srclang=\"%s\" label=\"%s\"%r>", s->key, p.nsubs + 1, lang,
+          s->label, s->on ? " default" : "");
+        subs[p.nsubs++] = (UiSub){.key = s->key, .lang = lang, .label = s->label, .on = s->on, .pref = s->pref};
+    }
+    buf_puts(b, "</video>");
+    p.subs = subs;
+    ui_player(b, &p);
+    buf_puts(b, "</div>");
+    free(choice);
+}
+
+void media_controls(const Ctx *c, Buf *b, const MediaFile *f, bool tv) {
+    SubChoice *choice = xmalloc(MEDIA_MAX_SUBS * sizeof *choice); /* the same as the <track>s: same order, same one on */
+    UiSub subs[MEDIA_MAX_SUBS];
+    char key[24];
+    UiPlayer p = player_of(c, f, key, sizeof key, tv);
+    p.subs = subs;
     p.nsubs = sub_choices(c, f, choice, MEDIA_MAX_SUBS);
     for (int i = 0; i < p.nsubs; i++) {
         const SubChoice *s = &choice[i];
@@ -419,8 +458,6 @@ void media_controls(const Ctx *c, Buf *b, const MediaFile *f, bool tv) {
     }
     p.sounds = snd;
     p.nsounds = snds ? snds->n : 0;
-    int64_t from, to; /* 2.9: its intro - found by itself (intros.c) or set on Manage: "Skip intro" */
-    if (media_intro_of(f, &from, &to)) p.skip_from = from / 1000.0, p.skip_to = to / 1000.0;
     ui_player(b, &p);
     free(choice);
 }

@@ -183,7 +183,11 @@ TEST(offline_manifests_say_what_to_save) {
     CHECK(str_starts(body(a), want));
     CHECK_HAS(body(a), "\"lang\":\"en\",\"label\":\"English\",\"on\":false}");
     CHECK_HAS(body(a), "\"lang\":\"sv\",\"label\":\"Svenska\",\"on\":false}]");
-    CHECK_HAS(body(a), "],\"chapters\":[],\"author\":\"\",\"narrator\":\"\"}");
+    CHECK_HAS(body(a), "],\"chapters\":[],\"author\":\"\",\"narrator\":\"\",\"player\":{");
+    /* 2.10: Hemma's own player for it - its page, and this Hemma's app.css and wire.js beside it */
+    snprintf(want, sizeof want, "\"player\":{\"page\":\"/media/offline/%016llx.html\",\"files\":[\"/static/app.css?v=%s\","
+             "\"/static/wire.js?v=%s\"]}}", (unsigned long long)fid, app_asset_version(), app_asset_version());
+    CHECK(str_ends(body(a), want));
     /* Swedish sound and subtitles, and a place to start from: the manifest says so */
     CHECK(th_act(eva, "media.soundlang", "lang=sv").ok);
     CHECK(th_act(eva, "media.prefs", "sublang=sv").ok);
@@ -218,7 +222,68 @@ TEST(offline_manifests_say_what_to_save) {
     CHECK_HAS(body(a), "\"duration_ms\":600000,\"resume_s\":400,\"files\":[{\"url\":\"/media/file/");
     CHECK_HAS(body(a), "\"subs\":[],\"chapters\":[{\"t\":0,\"title\":\"Opening Credits\"},{\"t\":65,\"title\":\"Chapter 1 - "
                        "The Boy\"},{\"t\":300,\"title\":\"Chapter 2 - The Glass\"}],\"author\":\"Ann Author\","
-                       "\"narrator\":\"Nora Narrator\"}");
+                       "\"narrator\":\"Nora Narrator\"}"); /* (no player: a book plays in the app's own) */
+    buf_free(&keep);
+    th_halt();
+}
+
+/* 2.10 (issue #150): a saved video's page - Hemma's own player for the app to play its copy in: the app's names for the
+   files, the text subtitles only (in the manifest's order), no Language menu (the copy has one sound), the Speed menu,
+   no socket to need; in the viewer's language, with their place and subtitle. Only what the manifest is open to. */
+TEST(offline_page_plays_the_copy_in_hemmas_player) {
+    int adam = boot_with_offline();
+    int eva = th_person("Eva"), leo = person_as("Leo", ROLE_CHILD), gus = person_as("Gus", ROLE_GUEST);
+    const MediaFile *film = find("Two Voices (2024).mp4"), *grown = find("Grown Up (2020).mp4");
+    CHECK(film && grown);
+    uint64_t fid = film->id, gid = grown->id;
+    Buf keep = {0};
+    char want[300], form[120];
+    CHECK(th_act(eva, "media.prefs", "sublang=sv").ok);
+    snprintf(form, sizeof form, "id=%016llx&pos=120&dur=600", (unsigned long long)fid);
+    CHECK(th_act(eva, "media.progress", form).ok);
+
+    const char *a = get(eva, "GET", path_of("/media/offline/%016llx.html", fid), &keep);
+    CHECK(str_starts(a, "HTTP/1.1 200"));
+    CHECK_HAS(a, "Content-Type: text/plain; charset=utf-8"); /* (a file to keep: the app takes text/html for sign-in) */
+    CHECK_HAS(a, "Cache-Control: no-store");
+    const char *p = body(a);
+    CHECK(str_starts(p, "<!doctype html><html lang=\"en\"><head>"));
+    CHECK_HAS(p, "<link rel=\"stylesheet\" href=\"app.css\"><script src=\"wire.js\" defer></script>");
+    CHECK_HAS(p, "<body class=\"media-saved\"><div class=\"media-player-box\" id=\"media-box\">");
+    snprintf(want, sizeof want, "src=\"video\" controls preload=\"metadata\" playsinline autoplay data-static=\"%016llx-a0\" "
+             "data-id=\"%016llx\" data-report=\"media.progress\" data-resume=\"120\">", (unsigned long long)fid, (unsigned long long)fid);
+    CHECK_HAS(p, want);
+    CHECK(!strstr(p, "poster=")); /* (none in the library) */
+    CHECK_HAS(p, "<track id=\"sub-en\" kind=\"subtitles\" src=\"sub/1\" srclang=\"en\" label=\"English\">");
+    CHECK_HAS(p, "<track id=\"sub-sv\" kind=\"subtitles\" src=\"sub/2\" srclang=\"sv\" label=\"Svenska\" default>");
+    CHECK_HAS(p, "data-sub=\"sv\" data-subpref aria-checked=\"true\">Svenska</button>");
+    CHECK(!strstr(p, "data-snd=") && !strstr(p, "/media/")); /* (one sound in the copy; nothing of Hemma's to fetch) */
+    CHECK_HAS(p, "data-player=\"media-video\"");
+    CHECK_HAS(p, "<button type=\"button\" role=\"menuitemradio\" data-rate=\"1.25\" aria-checked=\"false\">1.25×</button>");
+    CHECK_HAS(p, "data-rate=\"1\" aria-checked=\"true\">1×</button>");
+    CHECK(str_ends(p, "</div></div></body></html>"));
+    /* in the viewer's language: the player's words, wire.js's own, a decimal comma */
+    CHECK(th_act(eva, "people.lang", "lang=sv").ok);
+    p = body(get(eva, "GET", path_of("/media/offline/%016llx.html", fid), &keep));
+    CHECK(str_starts(p, "<!doctype html><html lang=\"sv\">"));
+    CHECK_HAS(p, "<script type=\"application/json\" id=\"wire-tr\">");
+    CHECK_HAS(p, "aria-label=\"Hastighet\"");
+    CHECK_HAS(p, "data-rate=\"1.25\" aria-checked=\"false\">1,25×</button>");
+
+    /* who may: as the manifest */
+    CHECK(str_starts(get(gus, "GET", path_of("/media/offline/%016llx.html", fid), &keep), "HTTP/1.1 403"));
+    CHECK(str_starts(get(0, "GET", path_of("/media/offline/%016llx.html", fid), &keep), "HTTP/1.1 401"));
+    CHECK(str_starts(get(leo, "GET", path_of("/media/offline/%016llx.html", gid), &keep), "HTTP/1.1 200"));
+    CHECK(th_act(adam, "media.kids", "p=0:Movies/Grown%20Up%20(2020)&on=1").ok);
+    CHECK(str_starts(get(leo, "GET", path_of("/media/offline/%016llx.html", gid), &keep), "HTTP/1.1 404"));
+    CHECK(str_starts(get(eva, "GET", path_of("/media/offline/%016llx.htm", fid), &keep), "HTTP/1.1 404"));
+    CHECK(str_starts(get(eva, "GET", path_of("/media/offline/%016llx.html", book_id()), &keep), "HTTP/1.1 404")); /* (a book) */
+
+    /* the watch page has the same Speed menu; its player keeps the Language menu and Hemma's addresses */
+    p = th_page(eva, path_of("/media/watch/%016llx", fid));
+    CHECK_HAS(p, "data-p=\"rate\"");
+    CHECK_HAS(p, "data-rate=\"2\" aria-checked=\"false\">2×</button>");
+    CHECK_HAS(p, "data-snd=\"1\"");
     buf_free(&keep);
     th_halt();
 }
