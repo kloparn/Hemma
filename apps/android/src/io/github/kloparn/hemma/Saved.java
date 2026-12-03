@@ -232,6 +232,49 @@ public final class Saved {
 
     public static boolean validId(String id) { return id != null && id.matches("[0-9a-f]{16}"); }
 
+    /* ------------------------------------------------------------------ a saved video in Hemma's own player (2.10) */
+
+    /** The page with Hemma's player, as kept beside the video */
+    public static final String PAGE = "player.html";
+
+    /** The name a file the page needs is kept under, beside it: its address's last part ("/static/app.css?v=1" ->
+     *  "app.css") - only a stylesheet's or a script's (letters, digits, '-', '.'); null = not one to keep */
+    public static String pageName(String path) {
+        if (path == null) return null;
+        int q = path.indexOf('?');
+        String p = q >= 0 ? path.substring(0, q) : path;
+        String n = p.substring(p.lastIndexOf('/') + 1);
+        return n.matches("[a-z0-9][a-z0-9.-]{0,40}\\.(css|js)") ? n : null;
+    }
+
+    /** The page as it plays here: starting at `at` seconds - the place reached offline (Item.start), not the one Hemma
+     *  had when it made the page (its video's data-resume) */
+    public static String resumeIn(String page, double at) {
+        return page.replaceFirst("data-resume=\"[0-9.]*\"", "data-resume=\"" + (long) Math.max(0, at) + "\"");
+    }
+
+    /** A Range header ("bytes=a-b", "bytes=a-", "bytes=-n": the last n) over a file of `size` bytes: {from, to}, to
+     *  inclusive; null = the whole file (none, several ranges, or one that doesn't read); from >= size = nothing there
+     *  (a 416) */
+    public static long[] range(String h, long size) {
+        if (h == null || !h.trim().startsWith("bytes=") || h.indexOf(',') >= 0) return null;
+        String r = h.trim().substring(6).trim();
+        int dash = r.indexOf('-');
+        if (dash < 0) return null;
+        try {
+            String a = r.substring(0, dash).trim(), b = r.substring(dash + 1).trim();
+            if (a.isEmpty()) { /* the last n */
+                long n = Long.parseLong(b);
+                return n <= 0 ? null : new long[] {Math.max(0, size - n), size - 1};
+            }
+            long from = Long.parseLong(a), to = b.isEmpty() ? Long.MAX_VALUE : Long.parseLong(b);
+            if (from < 0 || to < from) return null; /* (past the end: from >= size, said below) */
+            return new long[] {from, Math.min(to, size - 1)};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     /* ------------------------------------------------------------------ one saved thing */
 
     public static final class Part {
@@ -260,6 +303,10 @@ public final class Saved {
         public final List<Chapter> chapters = new ArrayList<>();
         public String state = "saving"; /* saving | ready | failed */
         public String why = "";         /* failed: room | forbidden | gone | signin | network | bad */
+        /* 2.10 (issue #150): Hemma's page with its own player for a video (a path; "" = none: the phone's player), and what
+           that page needs beside it (app.css, wire.js: paths) - kept as PAGE and under pageName() */
+        public String page = "";
+        public final List<String> pageFiles = new ArrayList<>();
         public double pos = -1, dur;    /* the place reached offline (-1 = none yet) - or Hemma's, when newer (2.7.1) */
         public boolean ended, unsent;   /* unsent: Hemma hasn't heard of that place yet */
         public long placeAt;            /* when pos was reached, by the PHONE's clock (unix s; 0 = not known) */
@@ -356,6 +403,16 @@ public final class Saved {
                 c.title = str((Map<?, ?>) o, "title");
                 it.chapters.add(c);
             }
+            Object pl = m.get("player"); /* (2.10; anything amiss: no player - the phone's plays it) */
+            if (!it.book() && pl instanceof Map && hemmaPath(str((Map<?, ?>) pl, "page"))) {
+                List<String> fs = new ArrayList<>();
+                for (Object o : list((Map<?, ?>) pl, "files"))
+                    if (o instanceof String && hemmaPath((String) o) && pageName((String) o) != null) fs.add((String) o);
+                if (fs.size() == list((Map<?, ?>) pl, "files").size() && !fs.isEmpty()) {
+                    it.page = str((Map<?, ?>) pl, "page");
+                    it.pageFiles.addAll(fs);
+                }
+            }
             return it;
         }
 
@@ -406,6 +463,12 @@ public final class Saved {
                 cl.add(f);
             }
             m.put("chapters", cl);
+            if (!page.isEmpty()) {
+                Map<String, Object> pl = new LinkedHashMap<>();
+                pl.put("page", page);
+                pl.put("files", new ArrayList<Object>(pageFiles));
+                m.put("player", pl);
+            }
             m.put("state", state);
             m.put("why", why);
             m.put("pos", pos);

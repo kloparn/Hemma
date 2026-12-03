@@ -372,8 +372,12 @@ button.tick::before { content: ""; position: absolute; top: -9px; right: -9px; b
 /* two icons per button: .pl-a in one state, .pl-b in the other (playing, muted, full screen) */
 .pl-a, .pl-b { display: inline-flex; align-items: center; gap: 8px; }
 .pl-b { display: none; }
-.pl:not([data-paused]) .pl-play .pl-a, .pl[data-muted] .pl-mute .pl-a, .pl-fs[aria-pressed="true"] .pl-a { display: none; }
-.pl:not([data-paused]) .pl-play .pl-b, .pl[data-muted] .pl-mute .pl-b, .pl-fs[aria-pressed="true"] .pl-b { display: inline-flex; }
+.pl:not([data-paused]) .pl-play .pl-a, .pl:not([data-paused]) .pl-big .pl-a, .pl[data-muted] .pl-mute .pl-a,
+.pl-fs[aria-pressed="true"] .pl-a { display: none; }
+.pl:not([data-paused]) .pl-play .pl-b, .pl:not([data-paused]) .pl-big .pl-b, .pl[data-muted] .pl-mute .pl-b,
+.pl-fs[aria-pressed="true"] .pl-b { display: inline-flex; }
+/* the speed (2.10): the button says it, "1,5×" */
+.pl-rate-t { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pl-fs[hidden] { display: none; }
 .pl-mute-t { display: none; font-size: 14px; font-weight: 600; }
 .pl-live[data-muted] .pl-mute-t { display: inline; } /* a live channel says "Sound off" in words */
@@ -403,6 +407,7 @@ button.tick::before { content: ""; position: absolute; top: -9px; right: -9px; b
   place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55);
 }
 .pl-big .i { width: 36px; height: 36px; margin-left: 4px; }
+.pl-big .pl-b .i { margin-left: 0; }
 .pl[data-paused] .pl-big { display: grid; }
 .pl[data-paused][data-wait] .pl-big { display: none; }
 .pl-spin {
@@ -439,12 +444,43 @@ html[data-idle] .pl-natfs { opacity: 0; }
 .pl-skip:hover, .pl-skip:focus-visible { background: #fff; color: #111; outline: none; }
 @keyframes pl-spin { to { transform: rotate(360deg); } }
 html[data-idle], html[data-idle] * { cursor: none; }
+/* 2.10 (issue #153): "-10 s" / "+10 s" on the side a double tap winds (wire.js tapSay), a moment */
+.pl-tapsay {
+  position: absolute; top: 50%; left: 16.7%; z-index: 6; padding: 10px 18px; border-radius: 999px; transform: translate(-50%, -50%);
+  background: rgba(0, 0, 0, .6); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+  pointer-events: none; opacity: 0; transition: opacity .35s;
+}
+.pl-tapsay[data-side="1"] { left: 83.3%; }
+.pl-tapsay[data-shown] { opacity: 1; transition: none; }
+/* full screen reaches the screen's edges: the bar keeps clear of a phone's bars, cut-out and corners (issue #150; no
+   var() here - an engine without max() drops these and keeps the padding above) */
+:fullscreen .pl-bar {
+  padding-right: max(12px, env(safe-area-inset-right)); padding-bottom: max(8px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+}
+:-webkit-full-screen .pl-bar {
+  padding-right: max(12px, env(safe-area-inset-right)); padding-bottom: max(8px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+}
 @media (max-width: 600px) {
-  .pl-bar { padding: 24px 4px 4px; }
+  .pl-bar { padding: 26px 4px 4px; }
+  .pl-row { position: relative; }
   .pl-row button { min-width: 40px; height: 40px; padding: 0 6px; }
   .pl-row .pl-menu button { min-width: 0; height: auto; padding: 9px 12px 9px 30px; } /* (the tick's room) */
-  .pl-back, .pl-fwd { display: none; } /* phones: the seek bar and a tap on the picture are enough */
+  .pl-back, .pl-fwd { display: none; } /* phones: the seek bar and taps on the picture (wire.js taps) are enough */
+  /* the time over the seek line's start (2.10): the row keeps its room for the buttons */
+  .pl-time {
+    position: absolute; left: 8px; bottom: 100%; margin-bottom: 22px; padding: 0; font-size: 13px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+  }
   .pl-skip { right: 10px; bottom: 74px; padding: 8px 16px; font-size: 15px; }
+}
+/* a touch screen (2.10, issue #153): buttons a thumb hits, and the big button with the bar - Pause while playing, where
+   a tap in the middle of the picture pauses */
+@media (pointer: coarse) {
+  .pl-row button { min-width: 48px; height: 48px; }
+  .pl-row .pl-menu button { min-width: 0; height: auto; min-height: 44px; }
+  .pl:not(.pl-live)[data-on]:not([data-wait]):not([data-err]):not([data-native]) .pl-big { display: grid; }
 }
 
 /* ---------------------------------------------------------------- people */

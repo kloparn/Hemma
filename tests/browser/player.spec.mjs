@@ -3,7 +3,7 @@
 // also without wire.js (the address's #t=) - but not in the last 5 seconds, and the next episode comes on
 // in the same player (so a full screen stays full screen).
 import { expect, test } from '@playwright/test';
-import { act, at, episodes, film, ready } from './helpers.mjs';
+import { act, at, episodes, film, inOrder, ready } from './helpers.mjs';
 
 test('the player reports where you are, and the page resumes there', async ({ page }) => {
   const [e1] = await episodes(page);
@@ -116,4 +116,49 @@ test('Skip intro jumps over the intro', async ({ page }) => {
   } finally {
     await act(page, 'media.intro', { id, how: 'auto' });
   }
+});
+
+// 2.10 (issue #154: "A Speed menu in the video player's bar, built like the audiobook's, with the same steps"): the pick
+// goes on with the series - the next episode in the same player - and another video starts at 1×. Not the audiobook's
+// remembered speed (hemma.speed): "listening at 1.5× shouldn't make every film 1.5×". The keyboard (a remote) reaches it.
+test('Speed: picked in its menu, kept for the next episode, 1× for another video', async ({ page }) => {
+  const [e1, e2] = await inOrder(page);
+  await page.goto(e1);
+  await page.evaluate(() => localStorage.setItem('hemma.speed', '1.75')); /* (a book's) */
+  await page.reload();
+  const v = page.locator('#media-video'), pl = page.locator('[data-player="media-video"]');
+  await ready(v);
+  expect(await v.evaluate((m) => m.playbackRate)).toBe(1);
+  await expect(pl.locator('.pl-rate-t')).toHaveText('1×');
+  await pl.hover();
+  await pl.locator('[data-p="rate"]').click();
+  await expect(pl.locator('[data-rate]')).toHaveText(['0.8×', '1×', '1.25×', '1.5×', '1.75×', '2×']);
+  await pl.locator('[data-rate="1.5"]').click();
+  expect(await v.evaluate((m) => m.playbackRate)).toBe(1.5);
+  await expect(pl.locator('.pl-rate-t')).toHaveText('1.5×');
+  await expect(pl.locator('[data-rate="1.5"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(pl.locator('[data-rate="1"]')).toHaveAttribute('aria-checked', 'false');
+  await expect(pl.locator('.pl-rates [role="menu"]')).toBeHidden();
+  /* on to the next episode, in the same player: at that speed */
+  await v.evaluate((m) => { m.muted = true; m.currentTime = 96; return m.play(); });
+  await expect(page).toHaveURL(new RegExp(`${e2}\\?auto=1$`), { timeout: 15_000 });
+  const w = page.locator('#media-video');
+  await expect(w).toHaveAttribute('data-id', e2.split('/').pop());
+  await expect.poll(() => w.evaluate((m) => !m.paused && m.currentTime > 0), { message: 'it plays' }).toBe(true);
+  expect(await w.evaluate((m) => m.playbackRate)).toBe(1.5);
+  await expect(pl.locator('.pl-rate-t')).toHaveText('1.5×');
+  await expect(pl.locator('[data-rate="1.5"]')).toHaveAttribute('aria-checked', 'true');
+  /* another video: 1× */
+  await page.goto(await film(page));
+  const f = page.locator('#media-video');
+  await ready(f);
+  expect(await f.evaluate((m) => m.playbackRate)).toBe(1);
+  await expect(page.locator('[data-player] .pl-rate-t')).toHaveText('1×');
+  /* by keys: the button, Enter (the menu, at the one on), down one, Enter */
+  await page.locator('[data-player] [data-p="rate"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-player] [data-rate="1"]')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  expect(await f.evaluate((m) => m.playbackRate)).toBe(1.25);
 });

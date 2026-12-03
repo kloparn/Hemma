@@ -217,6 +217,43 @@ public class SavedTest {
         eq(Saved.totalOf(200, null, -1), -1L, "no length");
         eq(Saved.totalOf(416, "bytes */9000", 0), -1L, "no file");
 
+        /* 2.10: Hemma's own player for a saved video - its page and files from the manifest, kept in item.json */
+        String player = ",\"player\":{\"page\":\"/media/offline/0123456789abcdef.html\",\"files\":[\"/static/app.css?v=ab12\","
+            + "\"/static/wire.js?v=ab12\"]}}";
+        Saved.Item pv = manifest(VIDEO.substring(0, VIDEO.length() - 1) + player);
+        check(pv != null, "a manifest with a player");
+        eq(pv.page, "/media/offline/0123456789abcdef.html", "its page");
+        eq(pv.pageFiles.toString(), "[/static/app.css?v=ab12, /static/wire.js?v=ab12]", "what it needs");
+        Saved.Item pv2 = Saved.Item.fromJson(pv.json());
+        check(pv2 != null && pv2.page.equals(pv.page) && pv2.pageFiles.equals(pv.pageFiles), "kept in item.json");
+        eq(manifest(VIDEO).page, "", "a Hemma before 2.10: no player");
+        check(!Saved.Item.fromJson(manifest(VIDEO).json()).json().contains("player"), "none kept either");
+        eq(manifest(VIDEO.substring(0, VIDEO.length() - 1) + ",\"player\":{\"page\":\"http://evil.example/p.html\","
+            + "\"files\":[\"/static/app.css\"]}}").page, "", "a page elsewhere: none");
+        Saved.Item odd = manifest(VIDEO.substring(0, VIDEO.length() - 1) + ",\"player\":{\"page\":\"/media/offline/x.html\","
+            + "\"files\":[\"/static/app.css\",\"/static/item.json\"]}}");
+        check(odd != null && odd.page.isEmpty() && odd.pageFiles.isEmpty(), "a file it wouldn't keep: no player (the video still saves)");
+        eq(manifest(BOOK.substring(0, BOOK.length() - 1) + player).page, "", "a book: none (the app's own player)");
+        eq(Saved.pageName("/static/app.css?v=ab12"), "app.css", "kept as app.css");
+        eq(Saved.pageName("/static/wire.js"), "wire.js", "and wire.js");
+        check(Saved.pageName("/static/item.json") == null && Saved.pageName("/x/../player.html") == null
+            && Saved.pageName("/static/") == null && Saved.pageName("/static/.js") == null && Saved.pageName(null) == null,
+            "nothing else beside the video");
+        /* where it starts: the place reached offline, not Hemma's when it made the page */
+        eq(Saved.resumeIn("<video src=\"video\" data-resume=\"120\" data-x>", 754.9), "<video src=\"video\" data-resume=\"754\" data-x>",
+            "the place reached here");
+        eq(Saved.resumeIn("<video data-resume=\"0\">", -1), "<video data-resume=\"0\">", "none: the start");
+        /* the video in ranges (seeking) */
+        eq(Arrays.toString(Saved.range("bytes=0-", 1000)), "[0, 999]", "all of it, as a range");
+        eq(Arrays.toString(Saved.range("bytes=500-599", 1000)), "[500, 599]", "a piece");
+        eq(Arrays.toString(Saved.range("bytes=900-5000", 1000)), "[900, 999]", "to the end at most");
+        eq(Arrays.toString(Saved.range("bytes=-100", 1000)), "[900, 999]", "the last 100");
+        eq(Arrays.toString(Saved.range(" bytes=10-20 ", 1000)), "[10, 20]", "spaces");
+        check(Saved.range("bytes=1000-", 1000)[0] >= 1000, "past the end: nothing there (416)");
+        check(Saved.range(null, 1000) == null && Saved.range("bytes=5-1", 1000) == null && Saved.range("bytes=0-1,5-9", 1000) == null
+            && Saved.range("items=0-1", 1000) == null && Saved.range("bytes=x-", 1000) == null && Saved.range("bytes=-0", 1000) == null,
+            "else the whole file");
+
         System.out.println(failed == 0 ? "SavedTest: all " + checks + " checks passed" : "SavedTest: " + failed + " of " + checks + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

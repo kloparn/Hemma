@@ -103,6 +103,9 @@ void media_sub_src(const Ctx *c, uint64_t id, char *out, size_t cap);
 /* The player's own controls (ui_player) for f inside #media-box over #media-video: its length, its
    subtitles in a menu (as media_tracks has them). tv: a remote's arrows move along the bar. */
 void media_controls(const Ctx *c, Buf *b, const MediaFile *f, bool tv);
+/* 2.10: the same player for the app's copy saved for offline (offline.c's page): the box, the <video> with the app's
+   names for its files ("video", "poster", "sub/<n>"), its text subtitles; at = where it starts */
+void media_saved_player(const Ctx *c, Buf *b, const MediaFile *f, int at, bool poster);
 /* The "Next episode in N s" card over a player (wire.js [data-upnext]): shown in the video's last
    MEDIA_UPNEXT_S seconds, Play now (href: escaped already) and Hide; at the end the video goes on
    by itself. tv: the remote's OK plays now (Play now takes the focus, arrows move in the card). */

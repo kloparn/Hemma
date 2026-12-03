@@ -75,6 +75,7 @@ static const Tr TR[] = {
     {"Sound (M)", "Ljud (M)", "Sonido (M)"},
     {"Sound off", "Ljudet av", "Sin sonido"},
     {"Volume", "Volym", "Volumen"},
+    {"Speed", "Hastighet", "Velocidad"}, /* (as the audiobook's and the upload's: media's tables say it the same way) */
 
     /* time */
     {"just now", "nyss", "ahora mismo"},
