@@ -1672,6 +1672,7 @@
     media(n); /* (plWire: the overlay keeps only its full-screen button - data-native) */
     if (m._sub !== undefined) { /* the subtitles picked go on there too: a picture track is still Hemma's to draw */
       n._sub = m._sub;
+      n._subAuto = m._subAuto;
       subHold(n);
     }
     if (focused) n.focus();
@@ -1758,9 +1759,14 @@
     pl._drag = false;
     flag(pl, 'data-err', false); /* (a new video: whatever the last one couldn't do) */
     subWatch(v);
-    if (v._sub === undefined) { /* the viewer's language as a picture track: drawn from the start (a text one is <track default>) */
-      const on = pl.querySelector('[data-sub][data-subpic][aria-checked="true"]');
-      if (on) v._sub = on.dataset.sub;
+    // What the server turned on (the viewer's language from Library settings, or their last pick in the series) is held
+    // from the start, text or picture, Off too (issue #152: held only once picked in the menu, a track the browser turned
+    // on by itself as the next episode's <track>s came stayed on beside it - two subtitles at once). The server's choice
+    // is taken again for each video until the viewer picks one here (subChoose): theirs goes on to the next episode.
+    if (v._sub === undefined || v._subAuto) {
+      const on = pl.querySelector('[data-sub][aria-checked="true"]');
+      v._sub = on ? on.dataset.sub : undefined;
+      v._subAuto = true;
     }
     if (v._sub !== undefined) subPick(pl, v, v._sub);
     plSync(pl, v);
@@ -1879,6 +1885,7 @@
   function subChoose(pl, v, key) {
     const was = subNow(pl);
     if (was && !key) v._subPrev = was;
+    v._subAuto = false; /* (the viewer's own: it goes on to the next episode - see plWire) */
     subPick(pl, v, key);
     const msg = { t: 'live', a: 'media.sub', url: here(), f: [['id', v.dataset.id || ''], ['key', key]] };
     if (v.dataset.id && !send(msg)) subLater = msg; /* (sent when the socket's back) */

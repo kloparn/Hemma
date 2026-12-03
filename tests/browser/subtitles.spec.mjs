@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request, test } from '@playwright/test';
-import { episodes, ready } from './helpers.mjs';
+import { act, episodes, ready } from './helpers.mjs';
 import { BASE, LIBRARY, SIGNED_IN } from './where.mjs';
 
 const SEASON = path.join(LIBRARY, 'Series', 'Testshow', 'Season 1');
@@ -121,6 +121,33 @@ test('... else to the first in its language, else none', async ({ page }) => {
   v = await nextEpisode(page, 'de'); /* (the next has no German) */
   await expect.poll(() => showing(v)).toBe('');
   await expect(page.locator('[data-sub=""]')).toHaveAttribute('aria-checked', 'true');
+});
+
+/* every track showing, by key */
+const shown = (v) => v.evaluate((m) => [...m.textTracks].filter((t) => t.mode === 'showing').map((t) => t.id.replace(/^sub-/, '')));
+
+// Issue #152: the language from Library settings alone - nothing picked in the menu - shows ONE subtitle, also when
+// the next episode comes on in the same player (a track the browser turned on by itself there stayed on beside it).
+test('the Library setting alone shows one subtitle, in the next episode too', async ({ page }) => {
+  await act(page, 'media.prefs', { sublang: 'sv' });
+  try {
+    const [e1, e2] = await inOrder(page);
+    await page.goto(e1);
+    let v = page.locator('#media-video');
+    await ready(v);
+    await expect.poll(() => shown(v)).toEqual(['sv.forced']); /* (e1's only Swedish one) */
+    await v.evaluate((m) => { m.muted = true; m.currentTime = 97; return m.play(); });
+    await expect(page).toHaveURL(new RegExp(`${e2}\\?auto=1$`), { timeout: 15_000 });
+    v = page.locator('#media-video');
+    await expect(v).toHaveAttribute('data-id', e2.split('/').pop());
+    await ready(v);
+    await expect.poll(() => showing(v)).toBe('sv: två');
+    await page.waitForTimeout(1500); /* (what the browser turns on comes as the tracks load) */
+    expect(await shown(v)).toEqual(['sv']);
+    await expect(page.locator('[data-sub="sv"]')).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    await act(page, 'media.prefs', { sublang: '' });
+  }
 });
 
 // 1.3 (owner: "if enabled on an episode, carry on to the next episode with the same language if it exists", and

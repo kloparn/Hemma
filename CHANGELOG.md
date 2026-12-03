@@ -4,6 +4,38 @@ What changed in each version of Hemma. `hemma --version` says which one you run 
 commit it was built from). Downloads, from 0.14.0 on:
 [github.com/kloparn/Hemma/releases](https://github.com/kloparn/Hemma/releases).
 
+## 2.10.0 (2026-12-03)
+
+The player's subtitles show one at a time, at home and in the app.
+
+### Fixed
+
+- **Two subtitles at once** (issue #152): with a subtitle language set in Watch's Library settings and nothing picked in
+  the player, the next episode playing on in the same player could show a second subtitle beside the right one - the
+  browser turned one on by itself as the new episode's subtitles came. The player now holds what Hemma turned on from
+  the start, and takes it again for each episode until you pick one yourself (that pick goes on through the series, as
+  before).
+- **Saved videos in the app show the subtitle you set** (issue #151): with several subtitles saved, the app's offline
+  player turned on whichever Android happened to read first, so the language looked random from video to video. It
+  now gets only the subtitle Hemma had on, and keeps it on (Android would also hide it again, or pick one itself, by
+  the phone's caption settings). None on stays none.
+- **The offline player's controls clear the phone's edges** (issue #150): its bar sat partly under the navigation bar
+  or gesture line and the rounded corners, so Pause was hard to hit. It sits inside them now, also where the camera's
+  cut-out is when the phone is turned.
+
+### For developers
+
+- web/wire.js plWire: `v._sub` is taken from the menu's ticked item (`[data-sub][aria-checked="true"]`, any kind, Off
+  too) and marked `v._subAuto`; taken again for each new video until `subChoose` (the viewer's pick) clears the mark.
+  Test: subtitles.spec.mjs "the Library setting alone shows one subtitle, in the next episode too" (it failed before:
+  two tracks showing).
+- apps/android WatchActivity: one `addSubtitleSource` (the manifest's `on` one); `subtitle()` finds it as the
+  WebVTT subtitle track and selects it at `onPrepared` and at every `MEDIA_INFO_METADATA_UPDATE` (deselected first:
+  `SubtitleController` hides an explicitly picked track at its next default pick when captions are off, and picking it
+  again does nothing), or deselects whatever Android picked. The MediaController is anchored to a view inside the
+  system bars (their size whether shown or not), the display cut-out and the bottom corners' curve
+  (`WindowInsets.getRoundedCorner`, Android 12+).
+
 ## 2.9.1 (2026-11-06)
 
 Subtitles that a file keeps packed go along too.

@@ -1,12 +1,15 @@
 /* A saved video, played offline (2.3): the phone's own player (VideoView + MediaController) full screen, turned
- * with the phone, from where it was left offline (else where Hemma had it when it was saved). Its subtitles are
- * VideoView's own WebVTT tracks (addSubtitleSource); the one Hemma had on is shown. The place is kept every 15 s, at
- * a pause and at the end (Offline.place) - and sent to Hemma when the app reaches it again. */
+ * with the phone, from where it was left offline (else where Hemma had it when it was saved). The subtitle Hemma had
+ * on is VideoView's own WebVTT track (addSubtitleSource) - only that one (issue #151: Android reads each added one on
+ * a thread of its own and lists it when it's read, so "the n-th" of several was whichever came n-th). The controls
+ * keep clear of the phone's bars, cut-out and rounded corners (issue #150). The place is kept every 15 s, at a pause
+ * and at the end (Offline.place) - and sent to Hemma when the app reaches it again. */
 package io.github.kloparn.hemma;
 
 import android.app.Activity;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.media.MediaFormat;
 import android.media.MediaPlayer;
 import android.os.Build;
@@ -15,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.RoundedCorner;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -36,6 +40,7 @@ public final class WatchActivity extends Activity {
     private Saved.Item it;
     private final List<InputStream> subs = new ArrayList<>();
     private int at; /* where to go on from (ms) when it comes back from the background */
+    private boolean wantSub; /* Hemma had a subtitle on (and it's here): see subtitle() */
     private final Runnable keep = new Runnable() {
         @Override public void run() {
             if (video.isPlaying()) save(false);
@@ -59,8 +64,24 @@ public final class WatchActivity extends Activity {
         video = new VideoView(this);
         root.addView(video, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
             Gravity.CENTER));
+        /* where the controls go: MediaController sits at the bottom of the view it's anchored to - the picture fills the
+           screen, this view only its safe part (issue #150) */
+        View safe = new View(this);
+        root.addView(safe, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
         bars();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, ins) -> {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) safe.getLayoutParams();
+                int[] m = safeMargins(ins);
+                if (lp.leftMargin != m[0] || lp.topMargin != m[1] || lp.rightMargin != m[2] || lp.bottomMargin != m[3]) {
+                    lp.setMargins(m[0], m[1], m[2], m[3]);
+                    safe.setLayoutParams(lp);
+                }
+                return WindowInsets.CONSUMED;
+            });
+        }
         MediaController mc = new MediaController(this) { /* (its own window takes Back to hide itself: Back leaves) */
             @Override public boolean dispatchKeyEvent(KeyEvent e) {
                 if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
@@ -68,25 +89,30 @@ public final class WatchActivity extends Activity {
                 return true;
             }
         };
-        mc.setAnchorView(video);
+        mc.setAnchorView(safe);
         video.setMediaController(mc);
         video.setVideoPath(f.getPath());
-        int on = -1;
-        for (Saved.Sub s : it.subs) { /* (VideoView keeps them until it's prepared) */
+        for (Saved.Sub s : it.subs) { /* the one Hemma had on, alone (VideoView keeps it until it's prepared) */
             File sf = Offline.file(this, it, s.file);
-            if (!sf.isFile()) continue;
+            if (!s.on || !sf.isFile()) continue;
             try {
                 InputStream in = new FileInputStream(sf);
                 subs.add(in);
                 video.addSubtitleSource(in, MediaFormat.createSubtitleFormat("text/vtt", s.lang.isEmpty() ? "und" : s.lang));
-                if (s.on && on < 0) on = subs.size() - 1;
+                wantSub = true;
             } catch (IOException ignored) {
             }
+            break;
         }
-        final int show = on;
         at = (int) (it.start() * 1000);
+        /* the subtitle arrives when Android has read it - before or after it's prepared - and Android picks one itself at
+           each such news (the phone's caption settings): Hemma's choice is put back every time */
+        video.setOnInfoListener((mp, what, extra) -> {
+            if (what == MediaPlayer.MEDIA_INFO_METADATA_UPDATE) subtitle(mp);
+            return false;
+        });
         video.setOnPreparedListener(mp -> {
-            subtitle(mp, show);
+            subtitle(mp);
             if (at > 0) video.seekTo(at);
             video.start();
             main.removeCallbacks(keep);
@@ -103,21 +129,46 @@ public final class WatchActivity extends Activity {
         });
     }
 
-    /* The subtitle Hemma had on: the n-th of the subtitle tracks VideoView added (they come after the file's own) */
-    private void subtitle(MediaPlayer mp, int n) {
-        if (n < 0) return;
+    /* Hemma's choice, again: its WebVTT subtitle shown (the only one added - none of the file's own is WebVTT: an MP4's are
+       3GPP text, captions in the picture CEA-608), or none. Android hides a picked track at its next news when the phone's
+       captions are off, and picking the one already picked does nothing: so it's dropped and picked again. */
+    private void subtitle(MediaPlayer mp) {
         try {
             MediaPlayer.TrackInfo[] ti = mp.getTrackInfo();
-            int seen = 0;
+            int ours = -1, sel = mp.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE);
             for (int i = 0; i < ti.length; i++) {
                 if (ti[i].getTrackType() != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE) continue;
-                if (seen++ == n) {
-                    mp.selectTrack(i);
-                    return;
-                }
+                MediaFormat fm = ti[i].getFormat();
+                if (fm != null && "text/vtt".equals(fm.getString(MediaFormat.KEY_MIME))) ours = i;
             }
+            if (!wantSub || ours < 0) { /* (not read yet: its news comes) */
+                if (sel >= 0 && sel != ours) mp.deselectTrack(sel); /* (one Android picked: the phone's caption settings) */
+                return;
+            }
+            if (sel == ours) mp.deselectTrack(ours);
+            mp.selectTrack(ours);
         } catch (RuntimeException ignored) { /* (no subtitles then: the picture still plays) */
         }
+    }
+
+    /* The controls' place, as margins (left, top, right, bottom): inside the phone's bars - where they'd be when they show:
+       its own window may bring them back - and cut-out, and the bottom corners' curve where the bar's lowest line runs */
+    private static int[] safeMargins(WindowInsets ins) {
+        Insets s = Insets.max(ins.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()), ins.getInsets(WindowInsets.Type.displayCutout()));
+        int l = s.left, r = s.right;
+        if (Build.VERSION.SDK_INT >= 31) {
+            l = Math.max(l, inCorner(ins.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT), s.bottom));
+            r = Math.max(r, inCorner(ins.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT), s.bottom));
+        }
+        return new int[] {l, s.top, r, s.bottom};
+    }
+
+    /* how far in from the side a corner of radius r reaches at y pixels above the bottom edge */
+    private static int inCorner(RoundedCorner c, int y) {
+        int r = c == null ? 0 : c.getRadius();
+        if (y >= r) return 0;
+        double d = r - y;
+        return (int) Math.ceil(r - Math.sqrt((double) r * r - d * d));
     }
 
     private void bars() {

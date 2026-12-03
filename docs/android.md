@@ -20,8 +20,9 @@ shows what you saved for offline meanwhile.
 2. Away from home, open the app: its start screen has **Offline** with what you saved. At home it's
    under **Watch → Offline**, and **Household → Your account → Saved for offline**.
 3. **Play** plays it from where you got to. Videos come in the language you listen to (see *Sound
-   language* in Watch's Library settings) and with their subtitles; audiobooks with their chapters, the
-   lock screen's controls, 15 seconds back and 30 forward.
+   language* in Watch's Library settings) and with the subtitle that was on when you saved them - your last pick
+   in the series, else the language set there; audiobooks with their chapters, the lock screen's controls, 15
+   seconds back and 30 forward.
 4. Back home, the app tells Hemma where you got to, so *Continue watching* and your books carry on there - and
    the other way round (from 2.7.1): watch further on the TV or in a browser, and the saved copy starts there
    too. Whichever place is newer wins. The app catches up whenever it's at home: when it finds Hemma, when you
