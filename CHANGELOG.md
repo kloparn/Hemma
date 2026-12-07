@@ -4,6 +4,18 @@ What changed in each version of Hemma. `hemma --version` says which one you run 
 commit it was built from). Downloads, from 0.14.0 on:
 [github.com/kloparn/Hemma/releases](https://github.com/kloparn/Hemma/releases).
 
+## 2.10.1 (2026-12-07)
+
+A fix for the app: saved videos really play in Hemma's own player now.
+
+### Fixed
+
+- **Saved videos fell back to the phone's player** in the app: Hemma's player opened, and a moment later the phone's own
+  took over. Android's WebView skips to the start of each piece of the video the player asks for by itself, and the app
+  had already started the piece there - so every piece after the first came from twice as far into the file, and the
+  sound couldn't be played. The app now hands over the file from its start. Get the app for Android again for the fix;
+  videos saved with 2.10.0 keep working (nothing needs saving again).
+
 ## 2.10.0 (2026-12-03)
 
 The player's subtitles show one at a time, at home and in the app. Videos get a Speed menu, a phone pauses with a tap in

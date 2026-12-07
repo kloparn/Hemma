@@ -1444,7 +1444,11 @@ apps/android/    THE HEMMA APP FOR ANDROID (2.0; docs/decisions/0011, docs/andro
                  page/pageFiles, kept as player.html + Saved.pageName; OfflineService.player: failing alone = no player) and
                  the WebView is Chrome 69+ (webViewRunsWire; an Android 8 emulator's 58 can't parse wire.js): a WebView on
                  https://saved.hemma.invalid/<id>/ answering EVERY ask itself (shouldInterceptRequest: the page with
-                 Saved.resumeIn = the offline place, "video" in ranges - Saved.range, 200/206/416 -, "poster", "sub/<n>",
+                 Saved.resumeIn = the offline place, "video" in ranges - Saved.range, 200/206/416; THE WEBVIEW SKIPS TO
+                 A RANGE'S START ITSELF (Chromium's InputStreamReader, whatever the app answers), so a range's stream is
+                 Saved.webViewRange: the file from its start, skipping by seeking, ending after the range, available() 0
+                 (2.10.1 - 2.10.0's stream already at the start was skipped again: garbage sound, PIPELINE_ERROR_DECODE,
+                 the phone's player) -, "poster", "sub/<n>",
                  the page's files; nothing else), Bridge = window.HemmaApp {place, cant, log} (wire.js offline mode), the
                  insets as --safe-l/-t/-r/-b CSS px (media.css .media-saved), Back (OnBackInvokedDispatcher on 33+, else
                  onKeyDown) asks the page's place (HERE) first. Else - and from HemmaApp.cant on - the phone's player:
@@ -2422,6 +2426,8 @@ media/subtake.c take those subtitles now (subtake format 2 looks again only wher
 2.10.0 (branch feat/issues; issues #150-#154, 2026-12-03) = THE PLAYER: subtitles one at a time (#152: plWire holds what the
 server turned on, v._subAuto), a Speed menu (#154), taps on a phone (#153), and saved videos in the app in Hemma's own player
 (#150's suggestion: media/offline.c's page + apps/android WatchActivity; #151 the phone's player's subtitle, #150 its insets).
+2.10.1 (2026-12-07) = the app's offline player read every range after the first from twice as far in (the WebView skips to a range's
+start itself - Saved.webViewRange): Hemma's player failed on the sound and the phone's took over, on a real Pixel 10.
 
 Keep new work within what's been measured:
 - pisim model 3 (≈Pi 3 CPU, 512 MB): idle 0.2 wake-ups/s; 8 viewers × 8 Mbit/s ≈10% of the core; ceiling

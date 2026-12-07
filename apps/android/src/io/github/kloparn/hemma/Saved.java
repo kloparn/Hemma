@@ -5,6 +5,10 @@
  * What may be saved, by whom, in which language: Hemma's (media/offline.c) - the app only follows its manifest. */
 package io.github.kloparn.hemma;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.util.ArrayList;
@@ -273,6 +277,51 @@ public final class Saved {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /** What to hand Android's WebView for a range of a file (WebViewClient.shouldInterceptRequest; 2.10.1): the WebView
+     *  SKIPS TO THE RANGE'S START ITSELF - Chromium's InputStreamReader skips first_byte_position bytes of the app's stream
+     *  whenever the request had a Range, whatever status and headers the app answers - and reads on to the stream's end.
+     *  2.10.0 handed it a stream already at the start, skipped again: every ask after the first read from twice as far in,
+     *  and the player's first sound packet was garbage (PIPELINE_ERROR_DECODE) - the phone's player took over. So: the file
+     *  from its start (for "the last n" from the range's: the WebView can't place those without a size, and skips
+     *  nothing), skipping by seeking, ending after `to`. available() stays 0: a size there is what the WebView would
+     *  check the range against - read as an int, so past 2 GB every range would be refused. */
+    public static InputStream webViewRange(File f, long[] r, boolean lastN) throws IOException {
+        RandomAccessFile raf = new RandomAccessFile(f, "r");
+        long end = r[1] + 1;
+        if (lastN) raf.seek(r[0]);
+        return new InputStream() {
+            private long at = raf.getFilePointer();
+
+            @Override public int read() throws IOException {
+                if (at >= end) return -1;
+                int b = raf.read();
+                if (b >= 0) at++;
+                return b;
+            }
+
+            @Override public int read(byte[] b, int off, int len) throws IOException {
+                if (len == 0) return 0;
+                if (at >= end) return -1;
+                int k = raf.read(b, off, (int) Math.min(len, end - at));
+                if (k > 0) at += k;
+                return k;
+            }
+
+            @Override public long skip(long n) throws IOException {
+                long k = Math.max(0, Math.min(n, end - at));
+                raf.seek(at += k);
+                return k;
+            }
+
+            @Override public void close() throws IOException { raf.close(); }
+        };
+    }
+
+    /** A Range header asks for "the last n" bytes ("bytes=-n") */
+    public static boolean rangeLastN(String h) {
+        return h != null && h.trim().startsWith("bytes=") && h.trim().substring(6).trim().startsWith("-");
     }
 
     /* ------------------------------------------------------------------ one saved thing */
