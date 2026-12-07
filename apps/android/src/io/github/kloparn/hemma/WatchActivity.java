@@ -52,7 +52,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -235,32 +234,8 @@ public final class WatchActivity extends Activity {
         Map<String, String> h = headers(n);
         h.put("Accept-Ranges", "bytes");
         h.put("Content-Range", "bytes " + r[0] + "-" + r[1] + "/" + size);
-        return new WebResourceResponse(type, enc, 206, "Partial Content", h, slice(f, r[0], n));
-    }
-
-    /* n bytes of f from `from` */
-    private static InputStream slice(File f, long from, long n) throws IOException {
-        RandomAccessFile raf = new RandomAccessFile(f, "r");
-        raf.seek(from);
-        return new InputStream() {
-            private long left = n;
-
-            @Override public int read() throws IOException {
-                if (left <= 0) return -1;
-                int b = raf.read();
-                if (b >= 0) left--;
-                return b;
-            }
-
-            @Override public int read(byte[] b, int off, int len) throws IOException {
-                if (left <= 0) return -1;
-                int k = raf.read(b, off, (int) Math.min(len, left));
-                if (k > 0) left -= k;
-                return k;
-            }
-
-            @Override public void close() throws IOException { raf.close(); }
-        };
+        /* (the WebView skips to r[0] itself: Saved.webViewRange) */
+        return new WebResourceResponse(type, enc, 206, "Partial Content", h, Saved.webViewRange(f, r, Saved.rangeLastN(rh)));
     }
 
     /** window.HemmaApp on the saved page (wire.js: offline) - called on a WebView thread */

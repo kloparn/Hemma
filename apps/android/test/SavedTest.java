@@ -3,6 +3,11 @@
  * build.ps1 run it before building the app):
  *   javac -d out src/io/github/kloparn/hemma/Saved.java test/SavedTest.java && java -cp out SavedTest */
 import io.github.kloparn.hemma.Saved;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -21,6 +26,22 @@ public class SavedTest {
 
     static void eq(Object got, Object want, String what) {
         check(want == null ? got == null : want.equals(got), what + ": got " + got + ", want " + want);
+    }
+
+    /* What Android's WebView makes of the stream WatchActivity answers a Range with (Chromium's InputStreamReader): it
+       skips to the range's start itself - not for "the last n", whose start it can't tell without a size - in a loop
+       (a skip of 0 = refused), then reads to the stream's end. The bytes the page's player gets. */
+    static byte[] webViewReads(File f, String rangeHeader) throws IOException {
+        long[] r = Saved.range(rangeHeader, f.length());
+        boolean lastN = Saved.rangeLastN(rangeHeader);
+        try (InputStream in = Saved.webViewRange(f, r, lastN)) {
+            for (long left = lastN ? 0 : r[0], k; left > 0; left -= k)
+                if ((k = in.skip(left)) <= 0) throw new IOException("range not satisfiable");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[7]; /* (small: reads that end mid-buffer) */
+            for (int n; (n = in.read(buf, 0, buf.length)) > 0;) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
     }
 
     static boolean throwsOn(String json) {
@@ -253,6 +274,24 @@ public class SavedTest {
         check(Saved.range(null, 1000) == null && Saved.range("bytes=5-1", 1000) == null && Saved.range("bytes=0-1,5-9", 1000) == null
             && Saved.range("items=0-1", 1000) == null && Saved.range("bytes=x-", 1000) == null && Saved.range("bytes=-0", 1000) == null,
             "else the whole file");
+        /* ... and the bytes the WebView passes on are the range's (2.10.1: it skips to the start itself - 2.10.0's
+           stream, already there, was skipped again and the sound came out garbage) */
+        try {
+            File f = File.createTempFile("saved-range", ".media");
+            f.deleteOnExit();
+            byte[] all = new byte[1000];
+            for (int i = 0; i < all.length; i++) all[i] = (byte) (i * 7 + i / 256);
+            Files.write(f.toPath(), all);
+            String[][] ranges = {{"bytes=0-", "0", "999"}, {"bytes=500-599", "500", "599"}, {"bytes=600-", "600", "999"},
+                               {"bytes=900-5000", "900", "999"}, {"bytes=-100", "900", "999"}, {"bytes=999-999", "999", "999"}};
+            for (String[] a : ranges) {
+                int from = Integer.parseInt(a[1]), to = Integer.parseInt(a[2]);
+                eq(Arrays.toString(webViewReads(f, a[0])), Arrays.toString(Arrays.copyOfRange(all, from, to + 1)),
+                    "the WebView gets " + a[0]);
+            }
+        } catch (IOException e) {
+            check(false, "the WebView's reads: " + e);
+        }
 
         System.out.println(failed == 0 ? "SavedTest: all " + checks + " checks passed" : "SavedTest: " + failed + " of " + checks + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
